@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0a0b14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>드럼 비트 트레이니</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0a0b14; color: #e8ecff; font-family: "Pretendard", -apple-system, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  main { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  main[hidden] { display: none; }
+  img { width: 112px; height: 112px; border-radius: 26px; box-shadow: 0 0 24px rgba(43, 228, 255, .35); }
+  h1 { margin: 8px 0 0; font-size: 24px; text-shadow: 0 0 12px rgba(255, 62, 165, .8); }
+  p { margin: 0; color: #98a0c0; font-size: 15px; line-height: 1.5; }
+  form { width: min(100%, 300px); display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  input, button { width: 100%; height: 50px; border-radius: 14px; font: inherit; font-size: 17px; text-align: center; }
+  input { border: 1px solid #2b3152; background: #0f1220; color: #fff; }
+  input:focus { outline: none; border-color: #2be4ff; box-shadow: 0 0 12px rgba(43, 228, 255, .45); }
+  button { border: 1px solid #ff3ea5; background: rgba(255, 62, 165, .14); color: #fff; font-weight: 800; cursor: pointer; }
+  button:disabled, input:disabled { opacity: .55; }
+  #msg { min-height: 23px; color: #ffb340; }
+</style>
+</head>
+<body>
+<main id="lock" hidden>
+  <img src="icons/icon-192.png" alt="">
+  <h1 id="ttl"></h1>
+  <p id="ask"></p>
+  <form id="form">
+    <input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="100" required>
+    <button id="go" type="submit"></button>
+  </form>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+(() => {
+  const APP = "app-c7852e5f9a5c7eda.bin", SALT = "SVQoydW+UzPxZQ0FwUSWsA==", ITER = 600000;
+  const KEY = "drum-beat-maker-webkey-v1", $ = id => document.getElementById(id);
+  // [앱 이름, 안내, 버튼, 확인 중, 틀림, 연결 오류]
+  const TEXT = {
+    ko: ["드럼 비트 트레이니", "비밀번호를 입력해 주세요", "들어가기", "확인하고 있어요…", "비밀번호가 맞지 않아요", "불러오지 못했어요. 인터넷 연결을 확인해 주세요."],
+    en: ["Drum Beat Trainee", "Please enter the password", "Enter", "Checking…", "Incorrect password", "Couldn’t load. Please check your connection."],
+    ja: ["Drum Beat Trainee", "パスワードを入力してください", "入る", "確認しています…", "パスワードが違います", "読み込めませんでした。接続を確認してください。"],
+    es: ["Drum Beat Trainee", "Introduce la contraseña", "Entrar", "Comprobando…", "Contraseña incorrecta", "No se pudo cargar. Comprueba tu conexión."],
+    zh: ["Drum Beat Trainee", "请输入密码", "进入", "正在验证…", "密码不正确", "加载失败，请检查网络连接。"],
+    de: ["Drum Beat Trainee", "Bitte Passwort eingeben", "Öffnen", "Wird geprüft…", "Falsches Passwort", "Laden fehlgeschlagen. Bitte Verbindung prüfen."],
+    ar: ["Drum Beat Trainee", "يرجى إدخال كلمة المرور", "دخول", "جارٍ التحقق…", "كلمة المرور غير صحيحة", "تعذّر التحميل. يرجى التحقق من الاتصال."],
+    fr: ["Drum Beat Trainee", "Saisissez le mot de passe", "Entrer", "Vérification…", "Mot de passe incorrect", "Échec du chargement. Vérifiez votre connexion."],
+    pt: ["Drum Beat Trainee", "Digite a senha", "Entrar", "Verificando…", "Senha incorreta", "Não foi possível carregar. Verifique sua conexão."],
+    nl: ["Drum Beat Trainee", "Voer het wachtwoord in", "Openen", "Controleren…", "Onjuist wachtwoord", "Laden mislukt. Controleer je verbinding."],
+  };
+  const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+  const saved = store.get("drum-beat-maker-lang"), lang = TEXT[saved] ? saved : (navigator.languages || [navigator.language || "en"]).map(l => String(l).slice(0, 2)).find(l => TEXT[l]) || "en";
+  const t = TEXT[lang], from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), to64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+  document.documentElement.lang = lang; document.title = $("ttl").textContent = t[0]; $("ask").textContent = t[1]; $("go").textContent = t[2]; $("pw").setAttribute("aria-label", t[1]);
+  const load = () => fetch(APP).then(r => { if (!r.ok) throw new Error("net"); return r.arrayBuffer(); }).then(b => new Uint8Array(b));
+  let file = null;
+  const enter = async raw => {                                    // 열쇠로 앱을 풀어서 화면에 펼친다. 열쇠가 틀리면 false
+    if (!file) file = await load();
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    let html; try { html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: file.subarray(0, 12) }, key, file.subarray(12))); } catch (e) { return false; }
+    store.set(KEY, SALT + "|" + to64(raw));                       // 이 기기에서는 다음부터 묻지 않는다
+    window.__dbtKey = key;
+    document.open(); document.write(html); document.close();
+    return true;
+  };
+  const show = m => { $("lock").hidden = false; $("msg").textContent = m || ""; $("pw").focus(); };
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const pw = $("pw").value.trim().normalize("NFC"); if (!pw) return;
+    $("go").disabled = $("pw").disabled = true; $("msg").textContent = t[3];
+    let msg = t[4];
+    try {
+      const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+      if (await enter(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: from64(SALT), iterations: ITER }, base, 256))) return;
+    } catch (err) { msg = t[5]; }
+    $("go").disabled = $("pw").disabled = false; $("pw").value = ""; show(msg);
+  };
+  (async () => {
+    const [salt, raw] = (store.get(KEY) || "").split("|");
+    if (salt === SALT && raw) { try { if (await enter(from64(raw))) return; store.del(KEY); } catch (e) { show(t[5]); return; } }
+    show();
+  })();
+})();
+</script>
+</body>
+</html>
